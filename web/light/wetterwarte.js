@@ -1,6 +1,6 @@
 /* Shuttleberg Wetterwarte · Einbau für die interne Seite auf shuttleberg.com
    AUTOMATISCH ERZEUGT von scripts/build-wetterwarte.mjs aus Shuttleberg Wetterwarte/Shuttleberg-Wetterwarte.html – nicht von Hand ändern.
-   Erzeugt 2026-11-18T07:19:41.811Z
+   Erzeugt 2026-12-03T09:35:03.124Z
    Einbau (XMS-HTML-Block):
      <div id="sb-wetterwarte"></div>
      <script src="https://sb-wetter.max-27c.workers.dev/wetterwarte.js" defer></script>
@@ -847,8 +847,8 @@ function setStamp(){
   st.classList.remove('loading');
   const err=[...STATUS.values()].filter(s=>s.state==='err').length;
   const t=Math.floor(lastLoad/1000);
-  // Modelldaten kommen stündlich vom Worker: Alter anzeigen, ab 3 Stunden als Warnung
-  const og=OMGEN,old=ok(og)&&t-og>3*3600,omTxt=ok(og)?` · Modelldaten ${old?`<span class="err">von ${relDay(og)} ${fTime(og)} Uhr</span>`:`${fTime(og)} Uhr`}`:'';
+  // Modelldaten kommen etwa alle 1–3 Stunden vom Worker: Alter anzeigen, ab 5 Stunden als Warnung (dann ist ein Lauf ausgefallen)
+  const og=OMGEN,old=ok(og)&&t-og>5*3600,omTxt=ok(og)?` · Modelldaten ${old?`<span class="err">von ${relDay(og)} ${fTime(og)} Uhr</span>`:`${fTime(og)} Uhr`}`:'';
   st.innerHTML=`Stand ${fTime(t)} Uhr · ${SERIES.length?SERIES.length+' Modellläufe':''}${omTxt}${err?` · <span class="err">${err} Quelle${err>1?'n':''} ausgefallen</span>`:''}<br>nächste Aktualisierung ${fTime(t+REFRESH_MIN*60)} Uhr`;
 }
 function updateEyebrow(){$('eyebrow').textContent=`Flachauwinkl · Kleinarl · ${f0(S.talElev)}–${f0(S.bergElev)} m · Lawinenregion Niedere Tauern Nord`;}

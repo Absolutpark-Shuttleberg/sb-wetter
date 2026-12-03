@@ -541,9 +541,9 @@ h2{font:700 clamp(28px,4.4cqi,42px)/1.1 var(--title-font);text-transform:var(--t
   function render(root, D, st, L, brand) {
     const S = L.S, gen = new Date(D.generated), age = (Date.now() - gen) / 36e5;
     const r = L.ago(dayKey(gen));
-    const stamp = `${age > 3 ? S.dataFrom : S.updated} ${r || L.dmy(gen)}, ${L.clock(gen)}`;
+    const stamp = `${age > 5 ? S.dataFrom : S.updated} ${r || L.dmy(gen)}, ${L.clock(gen)}`;
     root.querySelector('.w').innerHTML = `
-      <header class="head"><h2>${esc(S.title)}</h2><div class="sub">${esc(brand.sub)}</div><div class="stamp${age > 3 ? ' old' : ''}">${esc(stamp)}</div></header>
+      <header class="head"><h2>${esc(S.title)}</h2><div class="sub">${esc(brand.sub)}</div><div class="stamp${age > 5 ? ' old' : ''}">${esc(stamp)}</div></header>
       <div class="top">${hero(D, L)}${snowReport(D, L, brand)}</div>
       ${outlook(D, L)}
       ${forecast(D, L, st.n)}

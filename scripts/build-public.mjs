@@ -28,7 +28,7 @@ if (args.source !== 'api') {
   om = { det: rd('det.json'), tal: rd('tal.json'), es: rd('ens_s.json'), el: rd('ens_l.json') };
   const st = rd('status.json');
   const age = (Date.now() - Date.parse(st.erzeugt)) / 36e5;
-  if (age > 3) console.warn(`Achtung: Open-Meteo-Daten sind ${age.toFixed(1)} h alt (${st.erzeugt})`);
+  if (age > 5) console.warn(`Achtung: Open-Meteo-Daten sind ${age.toFixed(1)} h alt (${st.erzeugt})`);
   // Sicherung: Fehlt der Großteil der Modelle (z. B. weil Open-Meteo den Bucket umbaut), lieber abbrechen
   // als eine schlechte Prognose zu veröffentlichen. Online bleibt dann der letzte gute Stand.
   const nDet = Object.keys(om.det.hourly || {}).filter(k => k !== 'time' && k.startsWith('temperature_2m_')).length;
