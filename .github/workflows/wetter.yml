@@ -26,14 +26,14 @@ jobs:
     env:
       HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "26"
 
@@ -47,9 +47,25 @@ jobs:
         if: env.HAS_CF != 'true'
         run: echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID fehlen noch – gerechnet, aber nichts hochgeladen."
 
+      # Netzwerkfehler zwischen GitHub und Cloudflare („fetch failed“) kommen vor: dann nach 30 s ein zweiter Versuch.
+      # Erst wenn auch der scheitert, schlägt der Lauf fehl (und GitHub schickt eine Mail).
       - name: Zu Cloudflare hochladen
+        id: upload
         if: env.HAS_CF == 'true'
-        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.160.1"
+
+      - name: Kurz warten vor dem zweiten Versuch
+        if: env.HAS_CF == 'true' && steps.upload.outcome == 'failure'
+        run: echo "::warning::Upload zu Cloudflare gescheitert, zweiter Versuch in 30 s" && sleep 30
+
+      - name: Zu Cloudflare hochladen (zweiter Versuch)
+        if: env.HAS_CF == 'true' && steps.upload.outcome == 'failure'
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

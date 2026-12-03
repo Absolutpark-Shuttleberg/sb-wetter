@@ -8,7 +8,12 @@ cd "$(dirname "$0")/.."
 PY="${PYTHON:-python3}"
 NODE_FLAGS=""
 if node --no-experimental-webstorage -e 0 >/dev/null 2>&1; then NODE_FLAGS="--no-experimental-webstorage"; fi
-"$PY" -I scripts/om_s3.py --out cache/om
+# AWS-Daten holen. Scheitert das (z. B. weil Open-Meteo eine Datei gerade neu schreibt), nach 30 s ein zweiter Versuch
+if ! "$PY" -I scripts/om_s3.py --out cache/om; then
+  echo "::warning::om_s3.py gescheitert, zweiter Versuch in 30 s"
+  sleep 30
+  "$PY" -I scripts/om_s3.py --out cache/om
+fi
 node $NODE_FLAGS scripts/build-public.mjs --om=cache/om
 # Interne Wetterwarte (wetterwarte.js) lädt die Modelldaten direkt: erst nach erfolgreichem Build kopieren
 mkdir -p web/light/data
