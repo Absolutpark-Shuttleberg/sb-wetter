@@ -419,6 +419,8 @@ h2{font:700 clamp(28px,4.4cqi,42px)/1.1 var(--title-font);text-transform:var(--t
     const cmv = v => ok(v) ? `${L.num(v)}<small>cm</small>` : '–';
     const day = iso => { const d = new Date(iso.length === 10 ? iso + 'T12:00:00Z' : iso); const r = L.ago(dayKey(d)); return r ? cap(r) : L.dmy(d); };
     const neu = has && ok(o.neu);
+    // Letzter Schneefall: offiziell (Region) oder, ohne Schneebericht, aus Analyse/SNOWGRID am Berg (build-public.mjs)
+    const lastOff = has && o.lastSnowfall, lastSn = lastOff ? o.lastSnowfall : s.lastSnowfall;
     const cond = has ? L.cond(o.zustand) : '';
     const meta = has
       ? [o.updated ? `${S.asOf}: ${day(o.updated)}, ${L.clock(new Date(o.updated))}` : '', cond ? `${S.snowCond}: ${cond}` : ''].filter(Boolean).join(' · ')
@@ -430,7 +432,7 @@ h2{font:700 clamp(28px,4.4cqi,42px)/1.1 var(--title-font);text-transform:var(--t
         <div class="tile"><div class="k">${S.depthMtn}</div><div class="v">${has ? cmv(o.berg) : '–'}</div></div>
         <div class="tile"><div class="k">${S.depthValley}</div><div class="v">${has ? cmv(o.tal) : '–'}</div></div>
         <div class="tile"><div class="k">${neu ? S.newSnow : S.newSnow24}</div><div class="v">${neu ? cmv(o.neu) : cmv(s.new24)}</div><div class="n">${neu ? S.perReport : S.onMtn}</div></div>
-        <div class="tile"><div class="k">${S.lastSnow}</div><div class="v" style="font-size:22px">${has && o.lastSnowfall ? esc(day(o.lastSnowfall)) : '–'}</div>${has && o.lastSnowfall ? `<div class="n">${S.inRegion}</div>` : ''}</div>
+        <div class="tile"><div class="k">${S.lastSnow}</div><div class="v" style="font-size:22px">${lastSn ? esc(day(lastSn)) : '–'}</div>${lastSn ? `<div class="n">${lastOff ? S.inRegion : S.onMtn}</div>` : ''}</div>
       </div>
       ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}
       <div class="links">${links}</div>
