@@ -187,6 +187,12 @@ async function officialSnow() {
   const o = args['bergfex-file'] ? parseBergfex(readFileSync(resolve(root, args['bergfex-file']), 'utf8')) : await loadBergfex(sr.bergfex);
   if (o.status !== 'error') return o;
   console.log(`::warning::Schneebericht: ${o.info}`);
+  // Händisch gemeldete Schneehöhen (config.json → snowReport.manual), solange bergfex Server-Abrufe sperrt.
+  // Gelten 7 Tage ab "updated", danach wieder „–“, damit nie alte Werte stehen bleiben.
+  const m = sr.manual;
+  if (m && m.updated && (ok(m.berg) || ok(m.tal)) && Date.now() - Date.parse(m.updated) < 7 * 864e5)
+    return { status: 'ok', berg: ok(m.berg) ? m.berg : null, tal: ok(m.tal) ? m.tal : null, neu: ok(m.neu) ? m.neu : null,
+      zustand: m.zustand || null, lastSnowfall: null, updated: m.updated, info: 'manuell (config.json)' };
   try {
     const prev = await (await fetch(sr.fallback, { signal: AbortSignal.timeout(10000) })).json();
     const p = prev && prev.snow && prev.snow.official;
