@@ -6,7 +6,7 @@
   },
   "snowReport": {
     "bergfex": "https://www.bergfex.at/kleinarl-flachauwinkl/schneebericht/",
-    "manual": { "berg": 70, "tal": 70, "zustand": "Pulver", "updated": "2026-12-10T15:45:00+01:00" },
+    "manual": { "berg": 40, "tal": 20, "zustand": "Pulver", "updated": "2026-12-10T15:34:00+01:00" },
     "fallback": "https://sb-wetter.max-27c.workers.dev/public.json"
   },
   "links": {
