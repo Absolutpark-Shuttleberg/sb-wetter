@@ -122,7 +122,7 @@ async function avalanche() {
   let L = E.LAW, demo = null;
   if (args['aval-date']) {
     const d = args['aval-date'];
-    const j = await E.getJSON(`https://static.lawinen-warnung.eu/bulletins/${d}/${d}_AT-05_de_CAAMLv6.json`, null, null);
+    const j = await E.getJSON(`https://static.at-05.lawinen-warnung.eu/bulletins/${d}/${d}_AT-05_de_CAAMLv6.json`, null, null);
     const b = j && (j.bulletins || []).find(x => (x.regions || []).some(r => r.regionID === 'AT-05-08'));
     if (b) { L = { b }; demo = d; }
   }
@@ -149,8 +149,8 @@ async function avalanche() {
   const tdc = (b.tendency || [])[0];
   // Englische Fassung für englische Seiten (absolutpark.com/en, shuttleberg.com/en): Stufen und Probleme
   // werden hier übersetzt, Schlagzeile und Text kommen aus dem englischen Bericht des LWD (gleiche Bulletin-ID).
-  const enUrl = demo ? `https://static.lawinen-warnung.eu/bulletins/${demo}/${demo}_AT-05_en_CAAMLv6.json`
-    : 'https://static.lawinen-warnung.eu/bulletins/latest/AT-05_en_CAAMLv6.json';
+  const enUrl = demo ? `https://static.at-05.lawinen-warnung.eu/bulletins/${demo}/${demo}_AT-05_en_CAAMLv6.json`
+    : 'https://static.at-05.lawinen-warnung.eu/bulletins/latest/AT-05_en_CAAMLv6.json';
   const enJ = await E.getJSON(enUrl, null, null);
   const be = enJ && (enJ.bulletins || []).find(x => x.bulletinID === b.bulletinID);
   const ae = (be && be.avalancheActivity) || {};

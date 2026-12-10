@@ -27,8 +27,11 @@ function line(startsWith) {
 let core = between('/* ======================= Konfiguration', '/* ======================= Diagramm-Helfer');
 // Serverseitig gibt es keinen HTTP-Cache; Cloudflare Workers lehnt cache:'no-store' je nach Version ab.
 core = core.replace("{signal:ctl.signal,cache:'no-store'}", '{signal:ctl.signal}');
+// Die Engine rechnet immer deutsch (Light-Version übersetzt selbst). Ohne das würde Node über navigator.language englisch starten.
+{ const re = /let LANG=\(\(\)=>\{[\s\S]*?\}\)\(\);/; if (!re.test(core)) throw new Error('Sprachwahl (let LANG=…) nicht gefunden'); core = core.replace(re, "let LANG='de';"); }
 
-const aval = [line('const PROB='), line('const LVL='), line('const elevTxt='), line('const strip=')].join('\n');
+// PROB und LVL stehen seit dem DE/EN-Umbau (10.12.2026) in setLangConsts() und kommen mit core
+const aval = [line('const elevTxt='), line('const strip=')].join('\n');
 const fc = between('function fcStats(', 'function renderFc(');
 
 const out = `// AUTOMATISCH ERZEUGT von scripts/extract-engine.mjs – nicht von Hand ändern.

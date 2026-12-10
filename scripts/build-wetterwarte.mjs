@@ -80,6 +80,8 @@ const out = `/* Shuttleberg Wetterwarte · Einbau für die interne Seite auf shu
      <script src="https://sb-wetter.max-27c.workers.dev/wetterwarte.js" defer></script>
    Optional am div: data-offset="CSS-Selektor" = fixe oder klebende Kopfzeilen der Seite, unter denen die Unternavigation
    klebt (Standard: #outerHeader,#outerBreadcrumbs wie auf shuttleberg.com und absolutpark.com).
+   Optional am div: data-lang="de" oder "en" = Startsprache. Ohne Angabe: Sprache der Seite (<html lang>), sonst Browsersprache.
+   Umschalter DE/EN oben rechts, die Wahl merkt sich der Browser.
    Daten: Open-Meteo-Modelle stündlich vorab vom Worker (data/*.json, AWS Open Data, CC BY 4.0); GeoSphere, LAWIS, RainViewer,
    OpenTopoMap und Windy direkt aus dem Browser. Schriften (OFL) und Leaflet (BSD-2) liegen ebenfalls am Worker. */
 (function () {
@@ -131,7 +133,7 @@ function mount(host) {
   var root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<link rel="stylesheet" href="' + BASE + 'vendor/leaflet/leaflet.css"><style>' + CSS + '</style><div class="sbw">' + HTML + '</div><div id="tip" hidden></div>';
   trackOffset(host);
-  boot(root, host, { data: BASE + 'data/', loadLeaflet: loadLeaflet });
+  boot(root, host, { data: BASE + 'data/', loadLeaflet: loadLeaflet, lang: host.getAttribute('data-lang') || undefined });
 }
 function start() {
   loadFonts();
