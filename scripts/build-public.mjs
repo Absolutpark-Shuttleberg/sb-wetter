@@ -196,11 +196,29 @@ async function officialSnow() {
 }
 const official = await officialSnow();
 
+/* Letzter Schneefall am Berg, unabhängig vom offiziellen Schneebericht (der fehlt, wenn bergfex nicht erreichbar ist).
+   1. INCA-Analyse der letzten ~3 Tage: letzter Kalendertag (Wien) mit mind. 1 cm Neuschnee.
+   2. Sonst SNOWGRID (GeoSphere, Tageswerte der letzten 60 Tage): letzter Tag, an dem die Schneehöhe um mind. 2 cm gestiegen ist.
+   Ergebnis: Datum YYYY-MM-DD oder null. */
+async function lastSnowfall() {
+  const o = INCA && INCA.berg, perDay = new Map();
+  if (o && o.last >= 0) for (let i = 0; i <= o.last; i++) { if (!ok(o.SN[i])) continue; const k = lp(AX[i]).key; perDay.set(k, (perDay.get(k) || 0) + o.SN[i]); }
+  let inca = null; for (const [k, v] of perDay) if (v >= 1 && (!inca || k > inca)) inca = k;
+  if (inca) return { date: inca, src: 'analyse' };
+  const day = ms => new Date(ms).toISOString().slice(0, 10);
+  const j = await E.getJSON(`https://dataset.api.hub.geosphere.at/v1/timeseries/historical/snowgrid_cl-v2-1d-1km?parameters=snow_depth&start=${day(Date.now() - 60 * 864e5)}&end=${day(Date.now())}&lat_lon=${(+S.bergLat).toFixed(4)},${(+S.bergLon).toFixed(4)}`, null, null, { timeout: 30000 });
+  const f = j && j.features && j.features[0], a = f && f.properties.parameters.snow_depth && f.properties.parameters.snow_depth.data;
+  if (!a) return null;
+  for (let i = a.length - 1; i > 0; i--) if (ok(a[i]) && ok(a[i - 1]) && a[i] - a[i - 1] >= 0.02) return { date: j.timestamps[i].slice(0, 10), src: 'snowgrid' };
+  return null;
+}
+const lastSnow = await lastSnowfall().catch(e => { console.log('::warning::Letzter Schneefall: ' + e.message); return null; });
+
 const out = {
   generated: new Date().toISOString(),
   elev: { berg: S.bergElev, tal: S.talElev },
   now: { berg, tal, today: days[0] ? { icon: days[0].icon, text: days[0].text } : null, snowLine: days[0] ? days[0].snowLine : null },
-  snow: { new24: r0(new24), new48: r0(new48), next, sum7, official, powderThr: S.thr },
+  snow: { new24: r0(new24), new48: r0(new48), next, sum7, official, lastSnowfall: lastSnow ? lastSnow.date : null, powderThr: S.thr },
   days,
   avalanche: await avalanche(),
   links: cfg.links,
