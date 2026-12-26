@@ -42,7 +42,7 @@ css = sub(css, ':root:not([data-theme="light"])', ':host(:not([data-theme="light
 css = sub(css, ':root', ':host', '+');
 css = sub(css, /@media \((max|min)-width:(\d+)px\)/, '@container sbw ($1-width:$2px)', '+', '@media (…-width)');
 css = sub(css, 'clamp(32px,5vw,50px)', 'clamp(32px,5cqi,50px)');
-const leftover = [...css.matchAll(/@media \(([a-z-]+)/g)].map(m => m[1]).filter(k => !k.startsWith('prefers-'));
+const leftover = [...css.matchAll(/@media \(([a-z-]+)/g)].map(m => m[1]).filter(k => !k.startsWith('prefers-') && k !== 'max-height');   // max-height = Handy quer, gilt fürs Fenster
 if (leftover.length || /(^|[\s,}])(html|body)\b/.test(css)) throw new Error('Build-Wetterwarte: unbehandelte Seiten-Regeln im CSS: ' + leftover.join(', '));
 css = `/* Einbau: Seiten-CSS bleibt draußen, nur Schrift-Variablen und Farben gelten hier */
 :host{all:initial;display:block;--sbw-z:4}
@@ -127,13 +127,80 @@ function trackOffset(host) {
   }
   function q() { if (!raf) raf = requestAnimationFrame(upd); }
   addEventListener('scroll', q, { passive: true }); addEventListener('resize', q); upd(); setTimeout(upd, 800);
+  return upd;
+}
+/* Vollbild: blendet alles aus, was auf der Homepage neben der Wetterwarte steht (Kopf, Menü-Knopf, Titelbild, Brotkrumen, Fuß).
+   Bewusst kein eigener Scroll-Bereich über der Seite: die Seite selbst scrollt weiter, nur so klappt Safari am iPhone seine Leisten ein.
+   Handy quer: schaltet von selbst ein und beim Zurückdrehen wieder aus. Knopf: zusätzlich echtes Vollbild, wo der Browser es kann
+   (Android, Desktop, iPad; am iPhone nicht). Cookie-Hinweise und Dialoge der Homepage bleiben sichtbar. */
+function fullMode(host, measure) {
+  if (document.body.classList.contains('admin')) return undefined;   // im XMS-Bearbeitungsmodus nichts ausblenden
+  var KEEP = 'script,style,link,template,noscript,dialog,[role="dialog"],.tscNotification,.tscModal,.tscModalRoot,.tscModalStack,.tscModalMask';
+  var phone = matchMedia('(orientation:landscape) and (min-width:560px) and (max-height:500px) and (pointer:coarse)');   // min-width: hochkant mit offener Tastatur zählt nicht
+  var coarse = matchMedia('(any-pointer:coarse)'), on = false, how = '', noAuto = false /* im Querformat selbst beendet: bis zum Neuladen nicht mehr von selbst einschalten */, native = false, last = null, lastW = innerWidth, tm = 0;
+  var api = { change: null, on: function () { return on; }, toggle: function () { if (on) { noAuto = phone.matches; leave(); } else enter('knopf'); } };
+  var st = document.createElement('style');
+  st.textContent = '[data-sbw-hide][data-sbw-hide]{display:none!important}' +
+    '[data-sbw-up][data-sbw-up]{margin:0!important;padding:0!important;border:0!important;max-width:none!important;width:auto!important;min-height:0!important;transform:none!important;filter:none!important;opacity:1!important;overflow:visible!important}' +
+    'body [data-sbw-up][data-sbw-up]{display:block!important}';
+  document.head.appendChild(st);
+  /* Lesestelle merken: welcher Bereich steht gerade oben, und wie weit ist er durchgescrollt */
+  function top() { return parseFloat(host.style.getPropertyValue('--sbw-top')) || 0; }
+  function anchor() {
+    if (host.getBoundingClientRect().top > top()) return null;
+    var y = top() + 60, secs = host.shadowRoot.querySelectorAll('section[id]'), hit = null;
+    for (var i = 0; i < secs.length; i++) { var r = secs[i].getBoundingClientRect(); if (r.height && r.top <= y) hit = { el: secs[i], f: Math.min(1, (y - r.top) / r.height) }; }
+    return hit || { el: host, f: 0, abs: top() - host.getBoundingClientRect().top };
+  }
+  function restore(a) {
+    var r = (a ? a.el : host).getBoundingClientRect();
+    var d = !a ? r.top - top() : a.abs != null ? r.top - top() + a.abs : r.top + a.f * r.height - top() - 60;
+    if (Math.abs(d) > 1) scrollBy({ top: d, left: 0, behavior: 'instant' });
+  }
+  function settle(a, back) {
+    measure(); if (a || !back) restore(a); if (api.change) api.change();
+    clearTimeout(tm); tm = setTimeout(function () { measure(); if (a || !back) restore(a); last = anchor(); lastW = innerWidth; }, 320);   // nach dem Neuzeichnen der Diagramme
+  }
+  function enter(mode) {
+    if (on) return; var a = Math.abs(innerWidth - lastW) > 8 ? last : anchor(); on = true; how = mode;
+    for (var el = host; el.parentElement && el !== document.body; el = el.parentElement) {
+      for (var sib = el.parentElement.firstElementChild; sib; sib = sib.nextElementSibling)
+        if (sib !== el && !sib.matches(KEEP)) sib.setAttribute('data-sbw-hide', '');
+      el.parentElement.setAttribute('data-sbw-up', '');
+    }
+    var de = document.documentElement, rq = mode === 'knopf' && (de.requestFullscreen || de.webkitRequestFullscreen);
+    if (rq) try { var p = rq.call(de, { navigationUI: 'hide' }); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    settle(a, false);
+  }
+  function leave() {
+    if (!on) return; var a = Math.abs(innerWidth - lastW) > 8 ? last : anchor(); on = false; how = '';
+    ['data-sbw-hide', 'data-sbw-up'].forEach(function (n) { document.querySelectorAll('[' + n + ']').forEach(function (e) { e.removeAttribute(n); }); });
+    if (native) { native = false; var x = document.exitFullscreen || document.webkitExitFullscreen; if (x) try { var p = x.call(document); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    settle(a, true);
+  }
+  function fs() {
+    var now = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    if (now && on) { native = true; settle(anchor(), false); } else if (!now && native) { native = false; if (on && how === 'knopf') leave(); }
+  }
+  document.addEventListener('fullscreenchange', fs); document.addEventListener('webkitfullscreenchange', fs);
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && on && !native && !host.shadowRoot.querySelector('dialog[open]')) { noAuto = phone.matches; leave(); } });
+  var sc = 0; addEventListener('scroll', function () { clearTimeout(sc); sc = setTimeout(function () { if (Math.abs(innerWidth - lastW) <= 8) last = anchor(); }, 120); }, { passive: true });
+  var tw = 0; addEventListener('resize', function () { clearTimeout(tw); tw = setTimeout(function () {
+    if (coarse.matches && last && Math.abs(innerWidth - lastW) > 8) restore(last);   // Handy gedreht: Lesestelle halten, auch ohne Vollbild
+    lastW = innerWidth; last = anchor();
+  }, 380); });
+  function turned() { if (phone.matches) { if (!on && !noAuto) enter('quer'); } else if (on && how === 'quer') leave(); }
+  if (phone.addEventListener) phone.addEventListener('change', turned); else phone.addListener(turned);
+  api.start = turned;   // erst nach boot() aufrufen, damit der Knopf schon mitzieht
+  return api;
 }
 function mount(host) {
   if (host.__sbw) return; host.__sbw = true;
   var root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<link rel="stylesheet" href="' + BASE + 'vendor/leaflet/leaflet.css"><style>' + CSS + '</style><div class="sbw">' + HTML + '</div><div id="tip" hidden></div>';
-  trackOffset(host);
-  boot(root, host, { data: BASE + 'data/', loadLeaflet: loadLeaflet, lang: host.getAttribute('data-lang') || undefined });
+  var measure = trackOffset(host), full = fullMode(host, measure);
+  boot(root, host, { data: BASE + 'data/', loadLeaflet: loadLeaflet, lang: host.getAttribute('data-lang') || undefined, full: full });
+  if (full) full.start();
 }
 function start() {
   loadFonts();

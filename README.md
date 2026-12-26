@@ -50,6 +50,8 @@ Die komplette Wetterwarte (Powder-Meter, Wetterumschwünge, Vorhersage, Powder-K
 - Standorte Berg/Tal sind fest (`config.json` = `DEFAULTS` in der HTML), das API-Key-Feld ist weg. Einstellbar bleibt die Powder-Schwelle, die Grenzwerte der Beschneiung und Hell/Dunkel (auf der Homepage startet sie hell).
 - Der Stand der Modelldaten steht oben neben „Stand“; ab 5 Stunden Alter rot. Der Datenstatus in der Methodik listet, was auf dem Gratis-Weg fehlt.
 - Ohne 850-hPa-Werte in den Ensembles zeigt die Karte „Temperatur 850 hPa“ die Einzelmodelle als Linien.
+- **Vollbild** (seit 26.12.2026, nur im Einbau): Knopf rechts in der Unternavigation. Blendet Kopf, Titelbild, Brotkrumen und Fuß der Homepage aus; wo der Browser es kann (Android, Desktop, iPad), zusätzlich echtes Vollbild. Am Handy im Querformat schaltet es von selbst ein und beim Zurückdrehen wieder aus, die Lesestelle bleibt. Cookie-Hinweise und Dialoge der Homepage bleiben sichtbar, im XMS-Bearbeitungsmodus (`body.admin`) ist es aus. Code: `fullMode()` in `scripts/build-wetterwarte.mjs`, Knopf und Beschriftung in der HTML (`CFG.full`).
+- **Karte „Temperatur, Niederschlag & Wind“:** 1/3/5 Tage auf einmal sichtbar, seitlich scrollbar bis 7 Tage (wischen, Mausrad oder ‹ ›). Achsen stehen fest, Antippen zeigt die genauen Werte. Umgesetzt über `cfg.view` in `timeChart()`, damit lässt sich das bei Bedarf auch für andere Diagramme einschalten.
 
 ## Datenweg ohne Open-Meteo-Abo (seit 18.11.2026 entschieden)
 
