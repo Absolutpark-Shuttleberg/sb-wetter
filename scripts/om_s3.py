@@ -5,7 +5,8 @@ der Open-Meteo-API (hourly, timeformat=unixtime). lib/engine.mjs rechnet damit u
 
 Nachgebaut wird, was die API sonst erledigt:
   - Gitterpunkt: nächster Punkt, aus den 3x3 Nachbarn der mit der passendsten Modellhöhe
-    (reguläre Gitter, ECMWF-O-Gitter, gedrehtes Gitter von ICON-CH, Lambert-Gitter von HARMONIE, N320/O320)
+    (reguläre Gitter, ECMWF-O-Gitter, gedrehtes Gitter von ICON-CH, Lambert-Gitter von HARMONIE, N320/O320);
+    beim ICON-Dreiecksgitter (ICON-D2, ICON-EU) aus den zehn nächsten Gitterpunkten
   - Höhenkorrektur der Temperatur auf die Zielhöhe (0,65 °C pro 100 m)
   - abgeleitete Größen: Wind und Windrichtung aus u/v, Feuchte aus Taupunkt, Einheiten (m/s -> km/h)
   - 3- und 6-stündliche Modelle auf Stunden (Zustand kubisch bzw. linear, Niederschlag gleichmäßig verteilt)
@@ -30,10 +31,10 @@ CACHE = tempfile.mkdtemp(prefix="om_s3_")
 
 # API-Modell -> Ordner im Bucket (in Reihenfolge; je Variable gewinnt der erste Ordner, der sie hat)
 DET = {
-    "icon_d2": ["dwd_icon_d2"],
+    "icon_d2": ["dwd_icon_d2_native"],   # reguläres Gitter (dwd_icon_d2, dwd_icon_eu) seit 30.11.2026 eingestellt
     "italia_meteo_arpae_icon_2i": ["italia_meteo_arpae_icon_2i"],
     "meteofrance_arome_france_hd": ["meteofrance_arome_france_hd"],
-    "icon_eu": ["dwd_icon_eu"],
+    "icon_eu": ["dwd_icon_eu_native"],
     "meteofrance_arpege_europe": ["meteofrance_arpege_europe"],
     "ecmwf_ifs": ["ecmwf_ifs"],
     "ecmwf_aifs025_single": ["ecmwf_aifs025_single"],
@@ -60,6 +61,9 @@ PROJ_GRIDS = {
     "dmi_harmonie_arome_europe": {"type": "lcc", "lon0": 352.0, "lat0": 55.5, "lat1": 55.5, "lat2": 55.5, "R": 6371229.0,
                                   "first": (39.671, -25.421997), "dx": 2000.0, "dy": 2000.0},
 }
+# ICON-Dreiecksgitter: Koordinaten je Zelle in static/coordinates.om. Wert = größter Abstand (km) zur nächsten Zelle, sonst liegt
+# der Punkt außerhalb (wie Open-Meteo, Sources/App/Icon/NativeGrid/Integration/Domain.swift)
+ICON_NATIVE = {"dwd_icon_d2_native": 4.0, "dwd_icon_eu_native": 13.0}
 V_DET = ["temperature_2m", "relative_humidity_2m", "precipitation", "freezing_level_height", "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m",
          "cloud_cover", "pressure_msl", "temperature_850hPa", "wind_speed_700hPa", "wind_direction_700hPa"]
 V_ENS = ["temperature_2m", "relative_humidity_2m", "precipitation", "wind_speed_10m"]
@@ -94,6 +98,12 @@ def om_open(key):
         import s3fs
         _FS = s3fs.S3FileSystem(anon=True, default_block_size=65536, config_kwargs={"max_pool_connections": 96})
     return OmFileReader.from_fsspec(_FS, f"openmeteo/{key}")
+
+def om_local(key):
+    """Kleine Datei am Stück laden und lokal öffnen: viel schneller als viele Einzelabfragen, wenn alles gebraucht wird."""
+    fn = os.path.join(CACHE, key.replace("/", "_"))
+    with urllib.request.urlopen(f"{S3}/{key}", timeout=30) as r, open(fn, "wb") as f: shutil.copyfileobj(r, f)
+    return OmFileReader(fn)
 
 # ---------------- Gitter ----------------
 def dist_km(a, b, c, d):
@@ -275,6 +285,26 @@ class Gaussian:
             if best is None or dist < best[0]: best = (dist, idx, self.lat(y), plon)
         return None if best is None else best[1:]
 
+class IconNative:
+    """ICON-Dreiecksgitter (ICON-D2, ICON-EU): Zellen ohne Zeilen und Spalten, Punkt = laufende Nummer der Zelle."""
+    def __init__(self, name, shape):
+        r = om_local(f"data/{name}/static/coordinates.om")
+        self.lat, self.lon = (np.asarray(r.get_child_by_name(k)[:, :], dtype=float).reshape(-1) for k in ("lat", "lon"))
+        if not (len(self.lat) == len(self.lon) == shape[1]): raise ValueError(f"Koordinaten ({len(self.lat)}) passen nicht zum Gitter ({shape[1]})")
+        self.max_km = ICON_NATIVE[name]
+    def around(self, lat, lon, n=10):
+        """Die n nächsten Zellen als (Entfernung in km, Nummer), nächste zuerst."""
+        dlon = (self.lon - lon + 180) % 360 - 180
+        d = 6371.229 * np.hypot(np.radians(dlon) * np.cos(np.radians((self.lat + lat) / 2)), np.radians(self.lat - lat))
+        i = np.argpartition(d, n)[:n]
+        return [(float(d[k]), int(k)) for k in i[np.argsort(d[i])]]
+    def nearest(self, lat, lon):
+        d, p = self.around(lat, lon)[0]
+        return p if d <= self.max_km else None
+    def candidates(self, lat, lon): return [p for d, p in self.around(lat, lon) if d <= 1.5 * self.max_km]
+    def latlon(self, p): return float(self.lat[p]), float(self.lon[p])
+    def sel(self, p): return (0, p)
+
 # ---------------- Modell-Ordner ----------------
 import threading
 class Folder:
@@ -290,10 +320,11 @@ class Folder:
         self.meta = get_json(f"{S3}/data/{name}/static/meta.json")
         self.clen = self.meta["chunk_time_length"]; self.dt = self.meta["temporal_resolution_seconds"]
         self.vars = {p.rstrip("/").split("/")[-1] for p in s3_list(f"data/{name}/")}
-        self.hsurf = om_open(f"data/{name}/static/HSURF.om")
+        self.hsurf = (om_local if name in ICON_NATIVE else om_open)(f"data/{name}/static/HSURF.om")
         self.hsurf_corr = om_open(f"data/{ELEV_FROM[name]}/static/HSURF.om") if name in ELEV_FROM else None
         shape = self.hsurf.shape
-        if name in PROJ_GRIDS: self.grid = Projected(PROJ_GRIDS[name], self.meta, shape)
+        if name in ICON_NATIVE: self.grid = IconNative(name, shape)
+        elif name in PROJ_GRIDS: self.grid = Projected(PROJ_GRIDS[name], self.meta, shape)
         elif len(shape) == 2 and shape[0] == 1 and shape[1] == 6599680: self.grid = Octahedral(1280)
         else: self.grid = Regular(self.meta, shape)
         self.points = {}
@@ -318,7 +349,7 @@ class Folder:
         if not optimise:
             res = (c, self.elev_corr(c)); self.points[key] = res; return res
         best, bd = c, None
-        for q in self.grid.neighbours(c):
+        for q in self.grid.candidates(lat, lon) if isinstance(self.grid, IconNative) else self.grid.neighbours(c):
             e = self.elev(q)
             if not np.isfinite(e) or e <= -999: continue
             qlat, qlon = self.grid.latlon(q)
@@ -525,13 +556,14 @@ def axis(past_days=2, forecast_days=16):
     return list(range(s, e, 3600))
 
 def run(points, out_dir):
-    t0 = time.time(); ax = axis(); status = {"quelle": "s3://openmeteo (Open-Meteo on AWS Open Data, CC BY 4.0)", "modelle": {}, "fehlend": NOT_YET}
+    t0 = time.time(); ax = axis(); status = {"quelle": "s3://openmeteo (Open-Meteo on AWS Open Data, CC BY 4.0)", "modelle": {}, "fehlend": dict(NOT_YET)}
     berg, tal = points["berg"], points["tal"]
     det = {"time": ax}; tl = {"time": ax}
     def one(args):
         model, folders, pt, want = args
         try: return model, pt, model_series(model, folders, *pt, ax, want)
         except Exception as e: log(f"{model}: {type(e).__name__}: {str(e)[:160]}"); return model, pt, ({}, {"fehler": str(e)[:160]})
+    i_now = sum(t < t0 for t in ax); ohne = {}                              # Modelle ohne Vorhersagewerte -> Orte
     jobs = [(m, f, berg, V_DET) for m, f in DET.items()] + [(m, DET[m], tal, V_ENS) for m in TAL_MODELS]
     side = ThreadPoolExecutor(3)                                           # Ensembles und Saison parallel zu den Einzelmodellen
     side_jobs = {"ecmwf_ifs025_ensemble": side.submit(lambda: ecmwf_ens(*berg, ax)),
@@ -539,14 +571,21 @@ def run(points, out_dir):
                  "ecmwf_seas5": side.submit(lambda: seas5(berg[0], berg[1]))}
     with ThreadPoolExecutor(len(jobs)) as ex:
         for model, pt, (series, info) in ex.map(one, jobs):
+            ort = "berg" if pt is berg else "tal"
             (det if pt is berg else tl).update(series)
-            status["modelle"].setdefault(model, {})["berg" if pt is berg else "tal"] = {**info, "variablen": len(series)}
+            status["modelle"].setdefault(model, {})[ort] = {**info, "variablen": len(series)}
+            if all(x is None for a in series.values() for x in a[i_now:]): ohne.setdefault(model, []).append(ort)
+    for model, orte in ohne.items():                                       # nicht still fehlen: Datenstatus der Wetterwarte zeigt „fehlend“
+        f = Folder._cache.get(DET[model][0]); lauf = f and f.meta.get("last_run_initialisation_time")
+        status["fehlend"][model] = f"keine Vorhersagewerte ({', '.join(orte)})" + (f", letzter Lauf {dt.datetime.fromtimestamp(lauf, dt.timezone.utc):%d.%m.%Y %H} UTC" if lauf else "")
+        log(f"{model}: {status['fehlend'][model]}")
     ens, seas = {}, None
     for key, job in side_jobs.items():
         try: res, info = job.result()
         except Exception as e:
             log(f"{key}: {type(e).__name__}: {str(e)[:160]}"); res, info = None, {"fehler": str(e)[:160]}
         status["modelle"][key] = info
+        if not res: status["fehlend"][key] = "keine Werte" + (f" ({info['fehler']})" if info.get("fehler") else "")
         if key == "ecmwf_seas5": seas = res
         elif res: ens.update(res)
     side.shutdown()
