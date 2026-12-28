@@ -59,20 +59,22 @@ Die komplette Wetterwarte (Powder-Meter, Wetterumschwünge, Vorhersage, Powder-K
 Open-Meteo stellt seine komplette Datenbank als AWS Open Data bereit (CC BY 4.0, kommerziell erlaubt, Pflicht: Link „Weather data by Open-Meteo.com“ neben den Daten, ist im Widget-Fuß). Bezahlt wird nur die gehostete API. `om_s3.py` liest pro Variable nur die Datenblöcke für unseren Punkt (ca. 100 KB statt 40 MB je Datei).
 
 Nachgebaut und gegen die API geprüft (Prognosestunden ab jetzt, mittlere Abweichung):
-- Zellwahl: aus den 3×3 Nachbarn die Zelle mit kleinstem „Höhenunterschied + 50 m je km Entfernung“; bei `*_seamless` (GFS, GEM) immer die nächste Zelle. Trifft 40 von 40 Testfällen.
+- Zellwahl: aus den 3×3 Nachbarn die Zelle mit kleinstem „Höhenunterschied + 50 m je km Entfernung“; bei `*_seamless` (GFS, GEM) immer die nächste Zelle. Trifft 40 von 40 Testfällen. Am ICON-Dreiecksgitter dieselbe Regel, aber aus den zehn nächsten Zellen.
 - Höhenkorrektur 0,65 °C/100 m; AIFS nutzt dafür wie die API das Höhenmodell von IFS 0,25°.
 - Abgeleitet: Wind aus u/v, Feuchte aus Taupunkt, m/s → km/h, Pa → hPa; 3-/6-stündliche Modelle kubisch auf Stunden, Niederschlag gleichmäßig verteilt.
 - Gitter: regulär, ECMWF-O-Gitter, gedrehtes Gitter (ICON-CH1/CH2) und Lambert (HARMONIE) wie in Open-Meteo (`Domains/RotatedLatLon.swift`, `LambertConformalConic.swift`); die Eckpunkte werden beim Laden gegen die BBOX aus `meta.json` geprüft. N320/O320 (AIFS-ENS, SEAS5) wie `GaussianGrid.swift`.
+- ICON-Dreiecksgitter: ICON-D2 und ICON-EU kommen aus `dwd_icon_d2_native` und `dwd_icon_eu_native`, die Ordner mit dem regulären Gitter werden seit 30.11.2026 nicht mehr aktualisiert. Ein Punkt ist dort eine laufende Zellnummer, die Koordinaten stehen in `static/coordinates.om`, die Höhen in `static/HSURF.om`. Beide Dateien lädt das Skript ganz, das ist viel schneller als blockweises Lesen.
 - Ergebnis: ICON-EU, ICON-2I, AROME-HD, ARPEGE, ECMWF HRES, AIFS, UKMO, GEM, GFS (Bodenwerte), ICON-CH1, ICON-CH2 und HARMONIE stimmen auf Rundung (0,00–0,03 °C, Feuchte bis 0,5 %). Windrichtung 10 m auf 0–0,5° gleich (ICON-D2 und AIFS etwas mehr, siehe unten).
 - Saisonprognose: ECMWF SEAS5-Monatsanomalien (Ensemblemittel) aus `data_run/ecmwf_seas5_monthly`, Schneefall wie in der API = Wasseräquivalent × 0,7 cm.
 
 Bekannte Abweichungen und Lücken:
-- ICON-D2 im Schnitt ca. 0,2 °C anders (API mischt vermutlich die stündlichen RUC-Läufe dazu).
+- ICON-D2 im Schnitt ca. 0,2 °C (Berg) bzw. 0,3 °C (Tal) anders, weil die API bei `icon_d2` die RUC-Läufe dazumischt (`ForecastapiController.swift`). Gegen `dwd_icon_d2_native` in der API stimmt es auf Rundung (Abgleich 27.12.).
 - GFS-Höhenwerte (Nullgradgrenze, 850 hPa, 700-hPa-Wind, Böen, Luftdruck) kommen aus GFS 0,25°, die API nutzt dort eine andere Quelle.
 - ECMWF ENS: 51 Member aus dem Europa-Ausschnitt auf dem 9-km-Gitter (API: 0,25°). Dadurch meist 1,5–2 °C wärmer als die API-Ensembles, dafür stimmig mit ECMWF HRES (Kontrollmitglied 0,25 °C daneben). Der Bucket hat die Läufe teils mit Verzögerung (18.11. früh: neuester vollständiger Lauf 17.11. 00 UTC).
 - AIFS-ENS: 51 Member aus dem Europa-Ausschnitt auf dem N320-Gitter (ca. 31 km), 6-stündlich. Für N320 gibt es im Bucket kein Höhenmodell, die Modellhöhe wird bilinear aus dem 0,25°-Höhenmodell von AIFS-ENS geschätzt. Abgleich 18.11.: Tagesmediane Temperatur 0,1–0,7 °C von der API, Niederschlag je Tag bis ca. 2 mm auseinander (anderer Gitterpunkt).
 - Ensembles ohne 850 hPa (nicht im Bucket).
-- Fehlt: ICON-D2-EPS/ICON-EU-EPS und GEFS (Member nicht im Bucket), AROME Austria (im Bucket seit 6.11. nicht aktuell, AROME 1 km kommt ohnehin direkt von GeoSphere). Die Engine verteilt die Gewichte automatisch auf die vorhandenen Systeme; `status.json` → `fehlend` listet das, die interne Seite zeigt es im Datenstatus.
+- Fehlt: ICON-D2-EPS/ICON-EU-EPS und GEFS (Member nicht im Bucket, auch die neuen Ordner `dwd_icon_*_eps_native` enthalten nur die Niederschlagswahrscheinlichkeit), AROME Austria (im Bucket seit 6.11. nicht aktuell, AROME 1 km kommt ohnehin direkt von GeoSphere). Die Engine verteilt die Gewichte automatisch auf die vorhandenen Systeme; `status.json` → `fehlend` listet das, die interne Seite zeigt es im Datenstatus.
+- Ausfälle: Liefert ein Modell ab jetzt keine Vorhersagewerte mehr, trägt `om_s3.py` es automatisch mit Grund und letztem Lauf unter `fehlend` ein, Ensembles und SEAS5 ohne Werte ebenso.
 - Vergleich der Light-Version S3 gegen API (12.11., 14 Uhr): Temperaturen gleich oder ±1 °C, Schneeausblick gleich (Fr 11 zu 12 cm), 7-Tage-Summe 31 zu 34 cm, einzelne Tage beim Neuschnee bis 4 cm auseinander.
 - Risiko: Open-Meteo kündigt die Anleitung zum Direktzugriff erst an, der Dateiaufbau kann sich ändern. Dann `om_s3.py` anpassen oder auf das API-Abo (Professional, 99 €/Monat) wechseln: `build-public.mjs --source=api` mit `OM_KEY`.
 
